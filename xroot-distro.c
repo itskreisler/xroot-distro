@@ -836,6 +836,9 @@ static const char *obtain_archive(const char *url, const char *sha) {
   if (mkdir_p(cdir, 0777))
     die("no se pudo crear %s", cdir);
   char *cached = cache_path_for(url);
+  if (!sha || !*sha)
+    info("sin SHA256 fijado; se omite la verificación de integridad "
+         "(usa --sha256 HASH para verificar)");
   if (exists(cached)) {
     if (!sha || !*sha) {
       info("usando descarga en caché: %s", cached);
@@ -850,9 +853,6 @@ static const char *obtain_archive(const char *url, const char *sha) {
     info("caché con SHA distinto; descargando de nuevo");
     unlink(cached);
   }
-  if (!sha || !*sha)
-    info("sin SHA256 fijado; se omite la verificación de integridad "
-         "(usa --sha256 HASH para verificar)");
   info("descargando %s", url);
   download(url, cached);
   if (sha && *sha) {
