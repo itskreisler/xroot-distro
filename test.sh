@@ -343,7 +343,8 @@ rm -rf "$FFROOT"
 say '22. SOPORTE .tar.xz E IMAGEN INTEGRADA DE DEBIAN'
 XZROOT=/tmp/xroot-xz-test
 DEB_URL=https://doi-janky.infosiftr.net/job/tianon/job/debuerreotype/job/amd64/lastSuccessfulBuild/artifact/bookworm/slim/rootfs.tar.xz
-DEB_SHA=bc02ac8bf3a0e42fd921f6c039a6095db8fceb893385ea31b8a9f1743bb5950d
+# Debian ships from a moving `lastSuccessfulBuild` URL, so the built-in image
+# intentionally has no pinned SHA256. There is nothing stable to compare here.
 rm -rf "$XZROOT"; mkdir -p "$XZROOT/.cache"
 CACHED_XZ=$(DEB_URL="$DEB_URL" python3 - <<'PYXZ'
 import hashlib, os
@@ -356,8 +357,9 @@ if [ -f "/content/.xroot-distro/.cache/$CACHED_XZ" ]; then
 else
   out=$(run curl -fsSL --retry 2 --max-time 180 -o "$XZROOT/.cache/$CACHED_XZ" "$DEB_URL"); check 'descarga del rootfs Debian xz' $?
 fi
-out=$(sha256sum "$XZROOT/.cache/$CACHED_XZ" | cut -d' ' -f1); if [ "$out" = "$DEB_SHA" ]; then rc=0; else rc=1; fi; check 'SHA256 del rootfs Debian xz' $rc
 out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$XZROOT" "$DIR/xd" i -n=debian-xz-test debian); check 'xd i debian (tar.xz nativo)' $?
+contains 'imagen Debian sin SHA fijado avisa' 'sin SHA256 fijado' "$out"
+out=$(cat "$XZROOT/debian-xz-test/.xroot-distro"); contains 'marcador Debian sin hash fijado' 'sha256=unknown' "$out"
 out=$(run env XROOT_DISTRO_ROOT="$XZROOT" "$DIR/xd" list); check 'list con Debian' $?
 contains 'list detecta Debian' 'Debian GNU/Linux 12 (bookworm)' "$out"
 contains 'list detecta arch x86_64' 'arch: x86_64' "$out"

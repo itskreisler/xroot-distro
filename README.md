@@ -30,22 +30,28 @@
 |:---|:---|
 | **Binario único** | `xroot-distro` y su alias corto `xd`, construidos desde la misma fuente C. |
 | **Sin QEMU** | `chroot` nativo; detecta y rechaza rootfs de otra arquitectura. |
-| **Descarga segura** | libcurl + SHA256 con OpenSSL antes de extraer; caché reutilizable. |
+| **Descarga segura** | libcurl + SHA256 con OpenSSL cuando la imagen trae hash; caché reutilizable. |
 | **Formatos** | `.tar`, `.tar.gz` (zlib) y `.tar.xz` (liblzma) sin invocar `tar`. |
-| **Imágenes integradas** | Alpine 3.24, Ubuntu 24.04 y Debian 12/13 (`slim` y `full`), con hashes fijados. |
+| **Imágenes integradas** | Alpine 3.24 y Ubuntu 24.04 con SHA256 fijado; Debian 12/13 (`slim` y `full`) desde un artefacto upstream móvil, sin hash fijado por defecto (`--sha256` opcional). |
 | **Aislamiento opcional** | `--isolated`, `-e KEY=VALUE`, `-w DIR` y `/tmp` compartido bajo demanda. |
 | **Ciclo de vida completo** | `install`, `list`, `login`, `rename`, `reset`, `backup`, `restore`, `remove`. |
 | **Batería de pruebas** | **200 checks** que cubren mounts, flags, SHA, backup/restore e intérpretes. |
 
 ## 🚀 Inicio rápido
 
-Instalación por defecto en `~/.local/bin` (no necesita `sudo`):
+Instalación por defecto en `/usr/bin`; si no hay permisos, el instalador usa `~/.local/bin` sin necesidad de `sudo`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/itskreisler/xroot-distro/main/install.sh | sh
 ```
 
-El instalador descarga el último release, verifica `SHA256SUMS` e instala ambos binarios. Añade `~/.local/bin` a tu `PATH` si aún no está:
+El instalador descarga el último release, verifica `SHA256SUMS` e instala ambos binarios. Para forzar la instalación de usuario:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/itskreisler/xroot-distro/main/install.sh | sh -s -- --local-bin
+```
+
+Si se instaló en `~/.local/bin` y esa ruta no estaba en tu `PATH`, el instalador la añade a tu perfil de shell (`.bashrc`, `.zshrc`, fish, etc.). También puedes aplicarla en la sesión actual:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -59,7 +65,7 @@ xd login debian --user root -- /bin/sh -c 'cat /etc/os-release'
 ```
 
 > [!TIP]
-> ¿Sin rootfs local? El binario descarga la imagen integrada y valida su SHA256 automáticamente.
+> ¿Sin rootfs local? El binario descarga la imagen integrada y valida su SHA256 automáticamente cuando hay hash fijado (Alpine y Ubuntu). Las imágenes Debian apuntan a un artefacto upstream que cambia, así que no fijan hash; puedes pasar `--sha256 HASH` para verificarlas manualmente.
 
 <details>
 <summary><b>Instalar en el binario del sistema</b> (<code>/usr/local/bin</code>)</summary>
@@ -76,10 +82,13 @@ El flag `--system` (o `-s`) sustituye el destino por `/usr/local/bin` y exige ro
 
 | Método | Comando | Destino |
 |:---|:---|:---|
-| Script ( usuario ) | `curl … \| sh` | `~/.local/bin` |
+| Script ( por defecto ) | `curl … \| sh` | `/usr/bin` (o `~/.local/bin` sin permisos) |
+| Script ( usuario ) | `curl … \| sh -s -- --local-bin` | `~/.local/bin` |
 | Script ( sistema ) | `curl … \| sudo sh -s -- --system` | `/usr/local/bin` |
 | Script ( prefijo ) | `sh install.sh -p /opt/xroot` | `/opt/xroot/bin` |
 | Desde fuente | `make binaries && sudo make tool` | `/usr/local/bin` |
+
+Los releases oficiales son binarios Linux **x86_64 con glibc**. En Alpine/musl el instalador lo detecta y se detiene con un mensaje claro; compila desde fuente con `make binaries && sudo make tool`.
 
 Dependencias para compilar: `gcc`, `make`, `libcurl4-openssl-dev`, `zlib1g-dev`, `liblzma-dev`, `libssl-dev`. Para lint: `clang-format`, `clang-tidy` y `shellcheck`.
 
@@ -126,7 +135,7 @@ shellcheck install.sh test.sh
 sudo make test       # batería completa (requiere root): PASS=200 FAIL=0
 ```
 
-La batería prepara rootfs aislados en `/tmp` y `/content`, verifica los SHA integrados, prueba binds, `backup`/`restore`/`reset`, intérpretes (`sh`, `bash`, `fish`, `python3`, `busybox`) y la instalación nativa de Debian desde `.tar.xz`.
+La batería prepara rootfs aislados en `/tmp` y `/content`, verifica los SHA integrados de Alpine/Ubuntu, comprueba que Debian se instala sin pin (artefacto upstream móvil), prueba binds, `backup`/`restore`/`reset`, intérpretes (`sh`, `bash`, `fish`, `python3`, `busybox`) y la instalación nativa de Debian desde `.tar.xz`.
 
 > [!NOTE]
 > **Probado en Google Colab.** El desarrollo y la batería completa se ejecutaron en un entorno Colab con `/content` como directorio de trabajo, usuario `root` y arquitectura `x86_64`: `PASS=200 FAIL=0`. `test.sh` usa rutas de Colab (`/content/.xroot-distro`, `/content/README.md`) y valida el bind de `/tmp` compartido entre el host y el chroot. El workflow de GitHub Actions recrea ese entorno creando `/content` antes de correr los tests.

@@ -48,15 +48,19 @@
 #define DEBIAN_ARTIFACTS                                                       \
   "https://doi-janky.infosiftr.net/job/tianon/job/debuerreotype/job/amd64/"    \
   "lastSuccessfulBuild/artifact/"
+/*
+ * These URLs point to the `lastSuccessfulBuild` of an upstream CI job, so the
+ * bytes change whenever Debian publishes a new rootfs. Pinning a SHA256 here
+ * would make `xd i debian` fail as soon as the artifact moves. Leave it empty
+ * and let the user opt in to verification with `--sha256 HASH` (or
+ * XROOT_DISTRO_SHA256) when they need a reproducible download.
+ */
 #define DEBIAN_URL DEBIAN_ARTIFACTS "bookworm/slim/rootfs.tar.xz"
-#define DEBIAN_SHA                                                             \
-  "bc02ac8bf3a0e42fd921f6c039a6095db8fceb893385ea31b8a9f1743bb5950d"
+#define DEBIAN_SHA ""
 #define DEBIAN_FULL_URL DEBIAN_ARTIFACTS "bookworm/rootfs.tar.xz"
-#define DEBIAN_FULL_SHA                                                        \
-  "699df719f36b854f17010e1fb9df8b9ebc1943547f2f9a9c416f65fa63583135"
+#define DEBIAN_FULL_SHA ""
 #define DEBIAN_TRIXIE_URL DEBIAN_ARTIFACTS "trixie/slim/rootfs.tar.xz"
-#define DEBIAN_TRIXIE_SHA                                                      \
-  "2a7cfbcffec723c0951077672930fdab95b472a02b9d17b983f4cfb3376badfd"
+#define DEBIAN_TRIXIE_SHA ""
 
 typedef struct {
   const char *key;
@@ -66,7 +70,12 @@ typedef struct {
   const char *family;
 } BuiltinImage;
 
-/* Solo imágenes verificadas en esta bitácora (SHA fijado al build actual). */
+/*
+ * Alpine/Ubuntu use versioned, immutable URLs, so their SHA256 stays pinned.
+ * Debian uses a moving upstream `lastSuccessfulBuild` artifact and therefore
+ * ships with an empty hash (no verification) unless the caller passes
+ * `--sha256`.
+ */
 static const BuiltinImage BUILTIN_IMAGES[] = {
     {"alpine", EXAMPLE_URL, EXAMPLE_SHA, "alpine", "alpine"},
     {"alpine:latest", EXAMPLE_URL, EXAMPLE_SHA, "alpine", "alpine"},
@@ -841,6 +850,9 @@ static const char *obtain_archive(const char *url, const char *sha) {
     info("caché con SHA distinto; descargando de nuevo");
     unlink(cached);
   }
+  if (!sha || !*sha)
+    info("sin SHA256 fijado; se omite la verificación de integridad "
+         "(usa --sha256 HASH para verificar)");
   info("descargando %s", url);
   download(url, cached);
   if (sha && *sha) {
