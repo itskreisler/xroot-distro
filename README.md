@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/itskreisler/xroot-distro?style=flat-square)](https://github.com/itskreisler/xroot-distro/releases)
 [![CI / release](https://github.com/itskreisler/xroot-distro/actions/workflows/release.yml/badge.svg)](https://github.com/itskreisler/xroot-distro/actions/workflows/release.yml)
-[![Checks](https://img.shields.io/badge/tests-200%20passing-brightgreen?style=flat-square)](test.sh)
+[![Checks](https://img.shields.io/badge/tests-208%20passing-brightgreen?style=flat-square)](test.sh)
 [![Stars](https://img.shields.io/github/stars/itskreisler/xroot-distro?style=flat-square)](https://github.com/itskreisler/xroot-distro/stargazers)
 
 [Inicio rápido](#-inicio-rápido) · [Características](#-características) · [Imágenes](#-imágenes) · [Uso](#-uso) · [Tests](#-tests) · [Releases](#-releases)
@@ -21,8 +21,22 @@
 
 `xroot-distro` gestiona rootfs de Alpine, Ubuntu y Debian como contenedores ligeros. Todo en un binario C de ~65 KB, sin dependencias de ejecución más que las librerías del sistema.
 
+Instalar un contenedor solo descomprime un tarball en un directorio; `xd login` entra ahí con `chroot` y `xd remove` borra ese directorio. **No se instala nada en el sistema anfitrión**: puedes crear un entorno para probar una herramienta y descartarlo al terminar.
+
 > [!WARNING]
-> Requiere **root** y que la arquitectura del rootfs sea **la misma del host** (`x86_64`). No hay emulación de CPU.
+> Requiere **root** (para `mount --bind` y `chroot`) y que la arquitectura del rootfs sea **la misma del host**. No hay emulación de CPU.
+
+> [!NOTE]
+> **En WSL2 también funciona**, sin compilar nada distinto: ejecuta `sudo xd ...` (o abre la sesión con `wsl -u root`) y cambia la raíz, porque `/content` es una convención de Google Colab:
+>
+> ```sh
+> export XROOT_DISTRO_ROOT="$HOME/.local/share/xroot-distro"
+> sudo env XROOT_DISTRO_ROOT="$XROOT_DISTRO_ROOT" xd i -n prueba alpine
+> sudo env XROOT_DISTRO_ROOT="$XROOT_DISTRO_ROOT" xd login prueba --user root -- /bin/sh -c 'cat /etc/os-release'
+> sudo env XROOT_DISTRO_ROOT="$XROOT_DISTRO_ROOT" xd remove prueba
+> ```
+>
+> En WSL2 sobre ARM (`aarch64`) las imágenes integradas seleccionan automáticamente la variante `aarch64`/`arm64` del host; en Windows x86_64 usan `x86_64`/`amd64`.
 
 ## ✨ Características
 
@@ -30,12 +44,12 @@
 |:---|:---|
 | **Binario único** | `xroot-distro` y su alias corto `xd`, construidos desde la misma fuente C. |
 | **Sin QEMU** | `chroot` nativo; detecta y rechaza rootfs de otra arquitectura. |
-| **Descarga segura** | libcurl + SHA256 con OpenSSL cuando la imagen trae hash; caché reutilizable. |
+| **Descarga** | libcurl + caché reutilizable; verificación SHA256 con OpenSSL **100% opcional** (`--sha256 HASH` o `XROOT_DISTRO_SHA256`). |
 | **Formatos** | `.tar`, `.tar.gz` (zlib) y `.tar.xz` (liblzma) sin invocar `tar`. |
-| **Imágenes integradas** | Alpine 3.24 y Ubuntu 24.04 con SHA256 fijado; Debian 12/13 (`slim` y `full`) desde un artefacto upstream móvil, sin hash fijado por defecto (`--sha256` opcional). |
+| **Imágenes integradas** | Alpine 3.24, Ubuntu 24.04 y Debian 12/13 (`slim` y `full`); ninguna fija un hash para verificar automáticamente. |
 | **Aislamiento opcional** | `--isolated`, `-e KEY=VALUE`, `-w DIR` y `/tmp` compartido bajo demanda. |
 | **Ciclo de vida completo** | `install`, `list`, `login`, `rename`, `reset`, `backup`, `restore`, `remove`. |
-| **Batería de pruebas** | **200 checks** que cubren mounts, flags, SHA, backup/restore e intérpretes. |
+| **Conjunto de pruebas** | **208 comprobaciones** sobre mounts, flags, SHA opcional, backup/restore e intérpretes. |
 
 ## 🚀 Inicio rápido
 
@@ -65,7 +79,39 @@ xd login debian --user root -- /bin/sh -c 'cat /etc/os-release'
 ```
 
 > [!TIP]
-> ¿Sin rootfs local? El binario descarga la imagen integrada y valida su SHA256 automáticamente cuando hay hash fijado (Alpine y Ubuntu). Las imágenes Debian apuntan a un artefacto upstream que cambia, así que no fijan hash; puedes pasar `--sha256 HASH` para verificarlas manualmente.
+> ¿Sin rootfs local? El binario descarga la imagen integrada **sin verificar SHA256 por defecto** (ninguna imagen trae un hash obligatorio). Si quieres comprobar la integridad, pasa `--sha256 HASH` en `install`/`reset` o define `XROOT_DISTRO_SHA256`; por ejemplo: `xd i ubuntu --sha256 e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86`.
+
+## ⚡ Pruebas rápidas sin ensuciar `/content`
+
+Por defecto los contenedores y su caché se guardan en `/content/.xroot-distro`. Si solo quieres probar algo y no dejar rastro en `/content`, cambia la raíz con `XROOT_DISTRO_ROOT`:
+
+```sh
+export XROOT_DISTRO_ROOT=/tmp/xd-sandbox   # todo queda en /tmp, fuera de /content
+
+xd i -n prueba alpine                      # ~3,6 MB, se crea en segundos
+xd login prueba --user root -- /bin/sh -c 'apk add --no-cache cowsay && cowsay hola'
+xd remove prueba                           # borra el contenedor
+rm -rf "$XROOT_DISTRO_ROOT"                # borra también la caché de tarballs
+```
+
+Para una prueba puntual, instalación + ejecución + limpieza en una sola línea:
+
+```sh
+XROOT_DISTRO_ROOT=/tmp/xd-sandbox sh -c '
+  xd i -n tmp alpine &&
+  xd login tmp --user root -- /bin/sh -c "apk add --no-cache python3 && python3 -V" &&
+  xd remove tmp'
+```
+
+| Quieres… | Comando |
+|:---|:---|
+| Borrar un contenedor al terminar | `xd remove <nombre>` |
+| Descartar cambios y volver al rootfs limpio | `xd reset <nombre>` |
+| Borrar solo los tarballs descargados | `xd clear-cache` |
+| Tener varios entornos aislados a la vez | `XROOT_DISTRO_ROOT=/tmp/xd-otro xd i -n otro ubuntu` |
+
+> [!NOTE]
+> Si un contenedor tiene montajes activos (por ejemplo un `xd login` todavía abierto), `xd remove` se niega a borrarlo para no tocar directorios montados del host. Ciérralo primero y vuelve a intentarlo.
 
 <details>
 <summary><b>Instalar en el binario del sistema</b> (<code>/usr/local/bin</code>)</summary>
@@ -130,15 +176,15 @@ xd login alpine --user root -- /bin/sh -c \
 
 ```bash
 make binaries        # compila xroot-distro y xd
-make lint            # clang-format + clang-tidy
-shellcheck install.sh test.sh
-sudo make test       # batería completa (requiere root): PASS=200 FAIL=0
+make typecheck       # -Wconversion/-Wsign-conversion/etc. con gcc y clang
+make lint            # typecheck + clang-format + clang-tidy + shellcheck
+sudo make test       # conjunto completo de pruebas (requiere root): PASS=208 FAIL=0
 ```
 
-La batería prepara rootfs aislados en `/tmp` y `/content`, verifica los SHA integrados de Alpine/Ubuntu, comprueba que Debian se instala sin pin (artefacto upstream móvil), prueba binds, `backup`/`restore`/`reset`, intérpretes (`sh`, `bash`, `fish`, `python3`, `busybox`) y la instalación nativa de Debian desde `.tar.xz`.
+El script prepara rootfs aislados en `/tmp` y `/content`, comprueba que la verificación SHA256 es opcional (y que funciona cuando se pide explícitamente), verifica los hashes de referencia de Alpine/Ubuntu, prueba binds, `backup`/`restore`/`reset`, rechazo de `remove` con mounts activos (incluidos binds extra `-b`), intérpretes (`sh`, `bash`, `fish`, `python3`, `busybox`) y la instalación nativa de Debian desde `.tar.xz`.
 
 > [!NOTE]
-> **Probado en Google Colab.** El desarrollo y la batería completa se ejecutaron en un entorno Colab con `/content` como directorio de trabajo, usuario `root` y arquitectura `x86_64`: `PASS=200 FAIL=0`. `test.sh` usa rutas de Colab (`/content/.xroot-distro`, `/content/README.md`) y valida el bind de `/tmp` compartido entre el host y el chroot. El workflow de GitHub Actions recrea ese entorno creando `/content` antes de correr los tests.
+> **Probado en Google Colab.** El desarrollo y el conjunto completo de pruebas se ejecutaron en un entorno Colab con `/content` como directorio de trabajo, usuario `root` y arquitectura `x86_64`: `PASS=208 FAIL=0`. `test.sh` usa rutas de Colab (`/content/.xroot-distro`, `/content/README.md`) y valida el bind de `/tmp` compartido entre el host y el chroot. El workflow de GitHub Actions recrea ese entorno creando `/content` antes de correr los tests.
 
 ## 🏗️ Releases
 
@@ -186,7 +232,7 @@ xroot-distro/
 ├── Makefile                       # targets build/test/lint/release/...
 ├── README.md
 ├── install.sh                     # instalador POSIX (curl | sh)
-├── test.sh                        # 200 checks
+├── test.sh                        # 208 comprobaciones
 ├── xroot-distro.c                 # descarga, SHA, tar/tar.gz/tar.xz, chroot
 ├── xroot-distro                   # binario compilado
 └── xd                             # alias corto

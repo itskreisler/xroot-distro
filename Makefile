@@ -12,7 +12,9 @@ ARCH     ?= x86_64
 DIST     := dist
 ASSET    := xroot-distro-linux-$(ARCH).tar.gz
 
-URL      ?= https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.2-x86_64.tar.gz
+# Si se deja vacío, `make build` usa el nombre integrado (xroot-distro.c es la única fuente de URLs).
+URL      ?=
+# Referencia opcional: solo se usa si se pasa explícitamente a --sha256 o XROOT_DISTRO_SHA256.
 SHA256   ?= c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677
 
 BIN      := xroot-distro
@@ -20,12 +22,15 @@ ALIAS    := xd
 SRC      := xroot-distro.c
 PREFIX   ?= /usr/local
 CC       ?= gcc
-CFLAGS   ?= -O2 -Wall -Wextra
+# Reglas estrictas de compilación y chequeo de tipos (gcc y clang).
+CFLAGS   ?= -std=c11 -O2 -Wall -Wextra -Wconversion -Wsign-conversion \
+            -Wshadow -Wpedantic -Wformat=2 -Wstrict-prototypes \
+            -Wmissing-prototypes -Wcast-qual -Wundef -Werror=format-security \
+            -Werror=implicit -Werror=incompatible-pointer-types \
+            -Werror=int-conversion
 LDLIBS   := -lcurl -lz -llzma -lcrypto
 
-export XROOT_DISTRO_SHA256 := $(SHA256)
-
-.PHONY: all binaries build list images login remove rename reset backup restore clear-cache tool clean help lint test release
+.PHONY: all binaries build list images login remove rename reset backup restore clear-cache tool clean help typecheck lint test release
 
 all: binaries
 
@@ -38,7 +43,7 @@ $(ALIAS): $(SRC)
 	$(CC) $(CFLAGS) -DPROGRAM_NAME='"xd"' -o $@ $< $(LDLIBS)
 
 build: $(BIN) $(ALIAS) ## Compila el binario e instala el rootfs indicado
-	./$(BIN) install -n=$(NAME) $(URL)
+	./$(BIN) install -n=$(NAME) $(if $(URL),$(URL),$(NAME))
 
 list: $(BIN) ## Lista contenedores
 	./$(BIN) list
@@ -77,11 +82,17 @@ clean: ## Borra solo el binario compilado
 help: $(BIN) ## Muestra la ayuda
 	@./$(BIN) help
 
-lint: $(BIN) ## Formato y análisis estático (requiere clang-format/clang-tidy en PATH)
+typecheck: ## Chequeo estricto de tipos (gcc y clang si está disponible)
+	$(CC) $(CFLAGS) -fsyntax-only $(SRC)
+	@if command -v clang >/dev/null 2>&1; then clang $(CFLAGS) -fsyntax-only $(SRC); \
+	 elif command -v clang-18 >/dev/null 2>&1; then clang-18 $(CFLAGS) -fsyntax-only $(SRC); fi
+
+lint: $(BIN) typecheck ## Formato, tipos, análisis estático y shellcheck
 	clang-format --dry-run --Werror $(SRC)
 	clang-tidy $(SRC) -- -I/usr/include/x86_64-linux-gnu
+	shellcheck install.sh test.sh
 
-test: $(BIN) $(ALIAS) ## Batería completa de pruebas (requiere root)
+test: $(BIN) $(ALIAS) ## Conjunto completo de pruebas (requiere root)
 	bash test.sh
 
 release: binaries ## Prepara artefactos para GitHub Releases en dist/

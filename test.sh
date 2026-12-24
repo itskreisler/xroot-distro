@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Batería completa de xroot-distro en Google Colab (/content).
+# Conjunto completo de pruebas de xroot-distro en Google Colab (/content).
 # Uso: bash test.sh   (o: make test)
 set -u
 export PATH="/usr/local/bin:/root/.local/bin:$PATH"
@@ -94,6 +94,11 @@ if grep -q 'shamalo' <(env XROOT_DISTRO_ROOT="$ALTROOT" "$BIN" list); then
 else
   echo 'PASS: no se instaló nada con SHA inválido' | tee -a "$LOG"; PASS=$((PASS+1));
 fi
+out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$ALTROOT" "$BIN" install -n=sinsha "file:///tmp/alpine-test.tar.gz" 2>&1); check 'sin --sha256 instala sin verificar' $?
+contains 'aviso de verificación opcional' 'verificación SHA256 desactivada' "$out"
+out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$ALTROOT" "$BIN" install -n=shacli "file:///tmp/alpine-test.tar.gz" --sha256 0000000000000000000000000000000000000000000000000000000000000000 2>&1); rc=$?
+expect_fail '--sha256 explícito rechaza hash incorrecto' "$rc"
+out=$(run "$BIN" install -h); contains 'install -h documenta SHA256 opcional' 'Por defecto NO se verifica' "$out"
 
 say '8. LOGIN EN ROOT ALTERNATIVO Y BIND DE /tmp'
 out=$(run env XROOT_DISTRO_ROOT="$ALTROOT" "$BIN" login desdeigual --user root --shared-tmp -- /bin/sh -c "echo ROOT_ALT_OK; cat $PROBE; cat /etc/alpine-release"); check 'login en XROOT_DISTRO_ROOT' $?
@@ -154,6 +159,18 @@ out=$(run "$BIN" restore noexiste /tmp/noexiste.tar.gz 2>&1); expect_fail 'resto
 out=$(run "$BIN" comando_invalido 2>&1); expect_fail 'comando desconocido' $?
 out=$(run "$BIN" install -n='../malo' https://ejemplo.invalid/x.tar.gz 2>&1); expect_fail 'nombre con ../ rechazado' $?
 
+# remove/rename/reset/restore deben rechazar mounts activos, incluidos binds extra (-b)
+if mount --bind /tmp "/content/.xroot-distro/alpine/tmp" 2>/dev/null; then
+  out=$(run "$BIN" remove alpine 2>&1); expect_fail 'remove con mount activo falla' $?
+  contains 'mensaje de mounts activos' 'tiene mounts activos' "$out"
+  umount "/content/.xroot-distro/alpine/tmp" 2>/dev/null
+fi
+mkdir -p "/content/.xroot-distro/alpine/opt" 2>/dev/null
+if mount --bind /tmp "/content/.xroot-distro/alpine/opt" 2>/dev/null; then
+  out=$(run "$BIN" remove alpine 2>&1); expect_fail 'remove detecta bind extra fuera de la lista fija' $?
+  contains 'mensaje de mounts activos para bind extra' 'tiene mounts activos' "$out"
+  umount "/content/.xroot-distro/alpine/opt" 2>/dev/null
+fi
 
 say '15. FLAGS NUEVOS DE LOGIN'
 out=$(run "$BIN" login alpine -u root:root -- /bin/sh -c 'echo USER_GRUPO; id -u; id -g'); check 'login -u name:group' $?
@@ -228,9 +245,9 @@ XDBUILT=/tmp/xroot-xd-builtin-test
 rm -rf "$XDBUILT"; mkdir -p "$XDBUILT/.cache"
 cp /content/.xroot-distro/.cache/*alpine-minirootfs-3.24.2* /content/.xroot-distro/.cache/*ubuntu-base-24.04.5* "$XDBUILT/.cache/" 2>/dev/null || true
 out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$XDBUILT" "$DIR/xd" i alpine); check 'xd i alpine (URL integrada, sin -n)' $?
-out=$(sha256sum "$XDBUILT/.cache/"*alpine-minirootfs-3.24.2* | cut -d' ' -f1); if [ "$out" = c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677 ]; then rc=0; else rc=1; fi; check 'SHA256 integrado de Alpine coincide' $rc
+out=$(sha256sum "$XDBUILT/.cache/"*alpine-minirootfs-3.24.2* | cut -d' ' -f1); if [ "$out" = c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677 ]; then rc=0; else rc=1; fi; check 'hash de referencia de Alpine coincide' $rc
 out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$XDBUILT" "$DIR/xd" add ubuntu:24.04); check 'xd add ubuntu:24.04 (URL integrada)' $?
-out=$(sha256sum "$XDBUILT/.cache/"*ubuntu-base-24.04.5* | cut -d' ' -f1); if [ "$out" = e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86 ]; then rc=0; else rc=1; fi; check 'SHA256 integrado de Ubuntu coincide' $rc
+out=$(sha256sum "$XDBUILT/.cache/"*ubuntu-base-24.04.5* | cut -d' ' -f1); if [ "$out" = e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86 ]; then rc=0; else rc=1; fi; check 'hash de referencia de Ubuntu coincide' $rc
 out=$(run env XROOT_DISTRO_ROOT="$XDBUILT" "$DIR/xd" list); check 'list con imágenes integradas' $?
 contains 'nombre automático alpine' 'alpine' "$out"
 contains 'nombre automático ubuntu' 'ubuntu' "$out"
@@ -318,9 +335,9 @@ rm -rf "$FFROOT"; mkdir -p "$FFROOT/.cache"
 cp /content/.xroot-distro/.cache/*alpine-minirootfs-3.24.2* "$FFROOT/.cache/" 2>/dev/null || true
 cp /content/.xroot-distro/.cache/*ubuntu-base-24.04.5* "$FFROOT/.cache/" 2>/dev/null || true
 out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$FFROOT" "$DIR/xd" i -n=ff-test-alpine alpine); check 'contenedor Alpine nuevo para fastfetch' $?
-out=$(sha256sum "$FFROOT/.cache/"*alpine-minirootfs-3.24.2* | cut -d' ' -f1); if [ "$out" = c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677 ]; then rc=0; else rc=1; fi; check 'SHA256 integrado del Alpine nuevo' $rc
+out=$(sha256sum "$FFROOT/.cache/"*alpine-minirootfs-3.24.2* | cut -d' ' -f1); if [ "$out" = c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677 ]; then rc=0; else rc=1; fi; check 'hash de referencia del Alpine nuevo' $rc
 out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$FFROOT" "$DIR/xd" i -n=ff-test-ubuntu ubuntu); check 'contenedor Ubuntu nuevo para fastfetch' $?
-out=$(sha256sum "$FFROOT/.cache/"*ubuntu-base-24.04.5* | cut -d' ' -f1); if [ "$out" = e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86 ]; then rc=0; else rc=1; fi; check 'SHA256 integrado del Ubuntu nuevo' $rc
+out=$(sha256sum "$FFROOT/.cache/"*ubuntu-base-24.04.5* | cut -d' ' -f1); if [ "$out" = e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86 ]; then rc=0; else rc=1; fi; check 'hash de referencia del Ubuntu nuevo' $rc
 out=$(run env XROOT_DISTRO_ROOT="$FFROOT" "$DIR/xd" login ff-test-alpine --user root -- /bin/sh -c 'apk add --no-cache fastfetch >/dev/null 2>&1; echo apk_rc=$?'); check 'apk add fastfetch en Alpine nuevo' $?
 contains 'apk de Alpine devuelve 0' 'apk_rc=0' "$out"
 out=$(run env XROOT_DISTRO_ROOT="$FFROOT" "$DIR/xd" login ff-test-alpine --user root -- /usr/bin/fastfetch --version); check 'fastfetch --version en Alpine' $?
@@ -358,7 +375,7 @@ else
   out=$(run curl -fsSL --retry 2 --max-time 180 -o "$XZROOT/.cache/$CACHED_XZ" "$DEB_URL"); check 'descarga del rootfs Debian xz' $?
 fi
 out=$(run env -u XROOT_DISTRO_SHA256 XROOT_DISTRO_ROOT="$XZROOT" "$DIR/xd" i -n=debian-xz-test debian); check 'xd i debian (tar.xz nativo)' $?
-contains 'imagen Debian sin SHA fijado avisa' 'sin SHA256 fijado' "$out"
+contains 'verificación SHA256 opcional avisa' 'verificación SHA256 desactivada' "$out"
 out=$(cat "$XZROOT/debian-xz-test/.xroot-distro"); contains 'marcador Debian sin hash fijado' 'sha256=unknown' "$out"
 out=$(run env XROOT_DISTRO_ROOT="$XZROOT" "$DIR/xd" list); check 'list con Debian' $?
 contains 'list detecta Debian' 'Debian GNU/Linux 12 (bookworm)' "$out"

@@ -33,69 +33,70 @@
 #include <unistd.h>
 #include <zlib.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define ATTR_PRINTF __attribute__((format(printf, 1, 2)))
+#else
+#define ATTR_PRINTF
+#endif
+
 #define DEFAULT_ROOT "/content/.xroot-distro"
 #define MARKER ".xroot-distro"
-#define EXAMPLE_URL                                                            \
-  "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/"               \
-  "alpine-minirootfs-3.24.2-x86_64.tar.gz"
-#define EXAMPLE_SHA                                                            \
-  "c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677"
-#define UBUNTU_URL                                                             \
+#define ALPINE_VERSION "3.24.2"
+/* Única fuente de URLs de rootfs: `%s` se sustituye por la arquitectura del
+ * proyecto (`arch_for_distro`). Se usa tanto para el host como para `-a ARCH`.
+ */
+#define ALPINE_URL_TMPL                                                        \
+  "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/%s/"                   \
+  "alpine-minirootfs-" ALPINE_VERSION "-%s.tar.gz"
+#define UBUNTU_URL_TMPL                                                        \
   "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/"             \
-  "ubuntu-base-24.04.5-base-amd64.tar.gz"
+  "ubuntu-base-24.04.5-base-%s.tar.gz"
+#define DEBIAN_ARTIFACTS_TMPL                                                  \
+  "https://doi-janky.infosiftr.net/job/tianon/job/debuerreotype/job/%s/"       \
+  "lastSuccessfulBuild/artifact/"
+#define DEBIAN_SLIM_PATH "bookworm/slim/rootfs.tar.xz"
+#define DEBIAN_FULL_PATH "bookworm/rootfs.tar.xz"
+#define DEBIAN_TRIXIE_PATH "trixie/slim/rootfs.tar.xz"
+
+/* Hashes de referencia de las imágenes versionadas (solo informativos).
+ * Nunca se aplican automáticamente: la verificación SHA256 es 100% opcional y
+ * solo se activa con `--sha256 HASH` o `XROOT_DISTRO_SHA256`.
+ */
+#define ALPINE_SHA                                                             \
+  "c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677"
 #define UBUNTU_SHA                                                             \
   "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
-#define DEBIAN_ARTIFACTS                                                       \
-  "https://doi-janky.infosiftr.net/job/tianon/job/debuerreotype/job/amd64/"    \
-  "lastSuccessfulBuild/artifact/"
-/*
- * These URLs point to the `lastSuccessfulBuild` of an upstream CI job, so the
- * bytes change whenever Debian publishes a new rootfs. Pinning a SHA256 here
- * would make `xd i debian` fail as soon as the artifact moves. Leave it empty
- * and let the user opt in to verification with `--sha256 HASH` (or
- * XROOT_DISTRO_SHA256) when they need a reproducible download.
- */
-#define DEBIAN_URL DEBIAN_ARTIFACTS "bookworm/slim/rootfs.tar.xz"
-#define DEBIAN_SHA ""
-#define DEBIAN_FULL_URL DEBIAN_ARTIFACTS "bookworm/rootfs.tar.xz"
-#define DEBIAN_FULL_SHA ""
-#define DEBIAN_TRIXIE_URL DEBIAN_ARTIFACTS "trixie/slim/rootfs.tar.xz"
-#define DEBIAN_TRIXIE_SHA ""
 
 typedef struct {
   const char *key;
-  const char *url;
-  const char *sha;
+  const char *path; /* solo para variantes de Debian; NULL para Alpine/Ubuntu */
   const char *name;
   const char *family;
 } BuiltinImage;
 
 /*
- * Alpine/Ubuntu use versioned, immutable URLs, so their SHA256 stays pinned.
- * Debian uses a moving upstream `lastSuccessfulBuild` artifact and therefore
- * ships with an empty hash (no verification) unless the caller passes
- * `--sha256`.
+ * Ninguna imagen fija un hash para verificar automáticamente: Alpine y Ubuntu
+ * usan URLs versionadas y Debian un artefacto móvil (`lastSuccessfulBuild`).
+ * La verificación SHA256 es opcional y explícita (`--sha256` o entorno).
  */
 static const BuiltinImage BUILTIN_IMAGES[] = {
-    {"alpine", EXAMPLE_URL, EXAMPLE_SHA, "alpine", "alpine"},
-    {"alpine:latest", EXAMPLE_URL, EXAMPLE_SHA, "alpine", "alpine"},
-    {"alpine:3.24.2", EXAMPLE_URL, EXAMPLE_SHA, "alpine", "alpine"},
-    {"ubuntu", UBUNTU_URL, UBUNTU_SHA, "ubuntu", "ubuntu"},
-    {"ubuntu:latest", UBUNTU_URL, UBUNTU_SHA, "ubuntu", "ubuntu"},
-    {"ubuntu:24.04", UBUNTU_URL, UBUNTU_SHA, "ubuntu", "ubuntu"},
-    {"ubuntu:24.04.5", UBUNTU_URL, UBUNTU_SHA, "ubuntu", "ubuntu"},
-    {"debian", DEBIAN_URL, DEBIAN_SHA, "debian", "debian"},
-    {"debian:latest", DEBIAN_URL, DEBIAN_SHA, "debian", "debian"},
-    {"debian:slim", DEBIAN_URL, DEBIAN_SHA, "debian", "debian"},
-    {"debian:12", DEBIAN_URL, DEBIAN_SHA, "debian", "debian"},
-    {"debian:12-slim", DEBIAN_URL, DEBIAN_SHA, "debian", "debian"},
-    {"debian:bookworm", DEBIAN_URL, DEBIAN_SHA, "debian", "debian"},
-    {"debian:bookworm-slim", DEBIAN_URL, DEBIAN_SHA, "debian", "debian"},
-    {"debian:bookworm-full", DEBIAN_FULL_URL, DEBIAN_FULL_SHA, "debian",
-     "debian"},
-    {"debian:trixie", DEBIAN_TRIXIE_URL, DEBIAN_TRIXIE_SHA, "debian", "debian"},
-    {"debian:trixie-slim", DEBIAN_TRIXIE_URL, DEBIAN_TRIXIE_SHA, "debian",
-     "debian"},
+    {"alpine", NULL, "alpine", "alpine"},
+    {"alpine:latest", NULL, "alpine", "alpine"},
+    {"alpine:" ALPINE_VERSION, NULL, "alpine", "alpine"},
+    {"ubuntu", NULL, "ubuntu", "ubuntu"},
+    {"ubuntu:latest", NULL, "ubuntu", "ubuntu"},
+    {"ubuntu:24.04", NULL, "ubuntu", "ubuntu"},
+    {"ubuntu:24.04.5", NULL, "ubuntu", "ubuntu"},
+    {"debian", DEBIAN_SLIM_PATH, "debian", "debian"},
+    {"debian:latest", DEBIAN_SLIM_PATH, "debian", "debian"},
+    {"debian:slim", DEBIAN_SLIM_PATH, "debian", "debian"},
+    {"debian:12", DEBIAN_SLIM_PATH, "debian", "debian"},
+    {"debian:12-slim", DEBIAN_SLIM_PATH, "debian", "debian"},
+    {"debian:bookworm", DEBIAN_SLIM_PATH, "debian", "debian"},
+    {"debian:bookworm-slim", DEBIAN_SLIM_PATH, "debian", "debian"},
+    {"debian:bookworm-full", DEBIAN_FULL_PATH, "debian", "debian"},
+    {"debian:trixie", DEBIAN_TRIXIE_PATH, "debian", "debian"},
+    {"debian:trixie-slim", DEBIAN_TRIXIE_PATH, "debian", "debian"},
 };
 
 static const BuiltinImage *find_builtin(const char *spec) {
@@ -105,8 +106,8 @@ static const BuiltinImage *find_builtin(const char *spec) {
   return NULL;
 }
 
-static void die(const char *fmt, ...);
-static void info(const char *fmt, ...);
+static void die(const char *fmt, ...) ATTR_PRINTF;
+static void info(const char *fmt, ...) ATTR_PRINTF;
 
 /* ---------- arquitectura: solo chroot, sin emulación de CPU ---------- */
 typedef struct {
@@ -241,33 +242,16 @@ static void check_login_arch(const char *dest) {
 }
 
 static void builtin_url_for_arch(const BuiltinImage *bi, const char *arch,
-                                 char *out, size_t n, const char **sha_out) {
-  *sha_out = bi->sha;
-  if (!strcmp(arch, host_arch())) {
-    snprintf(out, n, "%s", bi->url);
-    return;
-  }
+                                 char *out, size_t n) {
   const char *a = arch_for_distro(arch, bi->family);
   if (!strcmp(bi->family, "alpine"))
-    snprintf(out, n,
-             "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/%s/"
-             "alpine-minirootfs-3.24.2-%s.tar.gz",
-             a, a);
+    snprintf(out, n, ALPINE_URL_TMPL, a, a);
   else if (!strcmp(bi->family, "debian"))
-    snprintf(out, n,
-             "https://doi-janky.infosiftr.net/job/tianon/job/debuerreotype/"
-             "job/%s/lastSuccessfulBuild/artifact/bookworm/slim/"
-             "rootfs.tar.xz",
-             a);
+    snprintf(out, n, DEBIAN_ARTIFACTS_TMPL "%s", a, bi->path);
   else
-    snprintf(out, n,
-             "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/"
-             "ubuntu-base-24.04.5-base-%s.tar.gz",
-             a);
-  *sha_out = NULL;
-  info("arquitectura %s no nativa: %s", arch, out);
-  info("sin SHA256 publicado en esta tabla; chroot no podrá ejecutarlo sin "
-       "QEMU/binfmt");
+    snprintf(out, n, UBUNTU_URL_TMPL, a);
+  if (strcmp(arch, host_arch()))
+    info("arquitectura %s no nativa: %s", arch, out);
 }
 
 #ifndef PROGRAM_NAME
@@ -278,21 +262,23 @@ static void builtin_url_for_arch(const BuiltinImage *bi, const char *arch,
 static const char *g_root = DEFAULT_ROOT;
 static const char *g_sha = NULL;
 
-static void die(const char *fmt, ...) {
+static ATTR_PRINTF void die(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
   fputs(PROGRAM_NAME ": ", stderr);
   vfprintf(stderr, fmt, ap);
   fputc('\n', stderr);
+  fflush(stderr);
   va_end(ap);
   exit(1);
 }
-static void info(const char *fmt, ...) {
+static ATTR_PRINTF void info(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
   fputs(PROGRAM_NAME ": ", stdout);
   vfprintf(stdout, fmt, ap);
   fputc('\n', stdout);
+  fflush(stdout); /* visible de inmediato bajo pm2/systemd/tuberías */
   va_end(ap);
 }
 static void *xmalloc(size_t n) {
@@ -830,15 +816,15 @@ static void marker_set_name(const char *dest, const char *name) {
 }
 
 /* ---------- install / remove / rename / reset ---------- */
-static const char *obtain_archive(const char *url, const char *sha) {
+static char *obtain_archive(const char *url, const char *sha) {
   char cdir[PATH_MAX];
   cache_dir(cdir, sizeof cdir);
   if (mkdir_p(cdir, 0777))
     die("no se pudo crear %s", cdir);
   char *cached = cache_path_for(url);
   if (!sha || !*sha)
-    info("sin SHA256 fijado; se omite la verificación de integridad "
-         "(usa --sha256 HASH para verificar)");
+    info("verificación SHA256 desactivada (opcional: --sha256 HASH o "
+         "XROOT_DISTRO_SHA256)");
   if (exists(cached)) {
     if (!sha || !*sha) {
       info("usando descarga en caché: %s", cached);
@@ -896,9 +882,10 @@ static void install_from(const char *name, const char *url, const char *sha,
   }
   if (mkdir_p(dest, 0755))
     die("no se pudo crear %s", dest);
-  const char *archive = obtain_archive(url, sha);
+  char *archive = obtain_archive(url, sha);
   info("extrayendo en %s", dest);
   extract_tar(archive, dest);
+  free(archive);
   ensure_runtime_dirs(dest);
   char sh[PATH_MAX];
   snprintf(sh, sizeof sh, "%s/bin/sh", dest);
@@ -948,14 +935,14 @@ static void install_usage(void) {
       "                             emulate CPUs: foreign rootfs can be "
       "installed\n"
       "                             but not executed without QEMU/binfmt.\n"
-      "  --sha256 [HASH]            Expected SHA256 (or XROOT_DISTRO_SHA256).\n"
-      "                             Not present in proot-distro.\n\n"
+      "  --sha256 [HASH]            Opcional: verifica SHA256 (o "
+      "XROOT_DISTRO_SHA256).\n"
+      "                             Por defecto NO se verifica ninguna "
+      "imagen.\n\n"
       "EXAMPLES\n\n"
-      "  $ %s install -n alpine %s\n"
-      "  $ %s install -n ubuntu "
-      "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/"
-      "ubuntu-base-24.04.5-base-amd64.tar.gz\n"
-      "  $ %s install -n debian %s\n"
+      "  $ %s install -n alpine alpine\n"
+      "  $ %s install -n ubuntu ubuntu\n"
+      "  $ %s install -n debian debian\n"
       "  $ %s install local file:///tmp/rootfs.tar.gz\n\n"
       "WHERE TO FIND IMAGES\n\n"
       "  ▸ Alpine: "
@@ -963,13 +950,13 @@ static void install_usage(void) {
       "  ▸ Ubuntu: https://cdimage.ubuntu.com/ubuntu-base/releases/\n"
       "  ▸ Debian: https://docker.debian.net/ (debuerreotype slim rootfs)\n\n"
       "RECOMMENDED IMAGES\n\n"
-      "  ▸ alpine:3.24.2\n"
+      "  ▸ alpine:" ALPINE_VERSION "\n"
       "  ▸ ubuntu-base:24.04.5\n"
       "  ▸ debian:bookworm-slim\n",
-      PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, EXAMPLE_URL, PROGRAM_NAME,
-      PROGRAM_NAME, DEBIAN_URL, PROGRAM_NAME);
+      PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME,
+      PROGRAM_NAME);
   printf("\nBUILT-IN IMAGES (short names)\n\n"
-         "  ▸ alpine, alpine:latest, alpine:3.24.2\n"
+         "  ▸ alpine, alpine:latest, alpine:" ALPINE_VERSION "\n"
          "  ▸ ubuntu, ubuntu:latest, ubuntu:24.04, ubuntu:24.04.5\n"
          "  ▸ debian, debian:bookworm-slim, debian:trixie-slim ...\n");
 }
@@ -1009,17 +996,9 @@ static void cmd_install(int argc, char **argv) {
   if (!url && spec) {
     const BuiltinImage *bi = find_builtin(spec);
     if (bi) {
-      if (arch) {
-        const char *computed_sha = NULL;
-        builtin_url_for_arch(bi, arch, urlbuf, sizeof urlbuf, &computed_sha);
-        url = urlbuf;
-        if (!sha)
-          sha = computed_sha;
-      } else {
-        url = bi->url;
-        if (!sha)
-          sha = bi->sha;
-      }
+      builtin_url_for_arch(bi, arch ? arch : host_arch(), urlbuf,
+                           sizeof urlbuf);
+      url = urlbuf;
       if (!name)
         name = bi->name;
     } else if (!strncmp(spec, "http://", 7) || !strncmp(spec, "https://", 8) ||
@@ -1069,14 +1048,52 @@ static int path_mounted(const char *path) {
   fclose(f);
   return found;
 }
-static void assert_no_mounts(const char *name, const char *dest) {
-  const char *subs[] = {"proc", "sys", "dev", "etc/resolv.conf", "tmp"};
-  for (size_t k = 0; k < sizeof subs / sizeof subs[0]; k++) {
-    char p[PATH_MAX];
-    snprintf(p, sizeof p, "%s/%s", dest, subs[k]);
-    if (path_mounted(p))
-      die("'%s' tiene mounts activos (%s); ciérralos antes", name, subs[k]);
+/* mountinfo escapa espacios/tabs/newlines como \040, \011, \012, \134. */
+static void unescape_mount_path(char *s) {
+  char *out = s;
+  for (char *p = s; *p; p++) {
+    if (p[0] == '\\' && p[1] >= '0' && p[1] <= '7' && p[2] >= '0' &&
+        p[2] <= '7' && p[3] >= '0' && p[3] <= '7') {
+      *out++ = (char)((p[1] - '0') * 64 + (p[2] - '0') * 8 + (p[3] - '0'));
+      p += 3;
+    } else {
+      *out++ = *p;
+    }
   }
+  *out = '\0';
+}
+
+/* Rechaza si hay cualquier montaje dentro de dest (incluidos binds de -b).
+ * Usa /proc/self/mountinfo en vez de una lista fija de subrutas.
+ */
+static void assert_no_mounts(const char *name, const char *dest) {
+  char real[PATH_MAX];
+  const char *base = realpath(dest, real) ? real : dest;
+  size_t len = strlen(base);
+  FILE *f = fopen("/proc/self/mountinfo", "r");
+  if (!f)
+    return;
+  char line[8192];
+  while (fgets(line, sizeof line, f)) {
+    char *p = line;
+    for (int i = 0; i < 4; i++) {
+      p = strchr(p, ' ');
+      if (!p)
+        break;
+      p++;
+    }
+    if (!p)
+      continue;
+    char *end = strchr(p, ' ');
+    if (!end)
+      continue;
+    *end = '\0';
+    unescape_mount_path(p);
+    if (!strncmp(p, base, len) && (p[len] == '\0' || p[len] == '/'))
+      die("'%s' tiene mounts activos (%s); ciérralos antes", name,
+          p[len] ? p + len + 1 : "raíz");
+  }
+  fclose(f);
 }
 static int rmtree(const char *path) {
   struct stat st;
@@ -1161,23 +1178,45 @@ static void cmd_rename(int argc, char **argv) {
   info("renombrado: %s -> %s", old, neu);
 }
 
+static void reset_usage(void) {
+  printf("%s reset [OPTIONS] <nombre>\n\n"
+         "  --sha256 [HASH]  Verificación OPCIONAL (o XROOT_DISTRO_SHA256).\n"
+         "                   Sin este flag no se verifica el rootfs.\n",
+         PROGRAM_NAME);
+}
+
 static void cmd_reset(int argc, char **argv) {
-  if (argc < 1)
+  const char *name = NULL, *sha = g_sha;
+  for (int i = 0; i < argc; i++) {
+    if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) {
+      reset_usage();
+      return;
+    } else if (!strncmp(argv[i], "--sha256=", 9))
+      sha = argv[i] + 9;
+    else if (!strcmp(argv[i], "--sha256") && i + 1 < argc)
+      sha = argv[++i];
+    else if (argv[i][0] == '-')
+      die("opción desconocida en reset: %s", argv[i]);
+    else if (!name)
+      name = argv[i];
+    else
+      die("argumento duplicado en reset: %s", argv[i]);
+  }
+  if (!name)
     die("reset requiere <nombre> (¡destruye datos!)");
-  const char *name = argv[0];
   if (!valid_name(name))
     die("nombre inválido: %s", name);
   char dest[PATH_MAX], marker[PATH_MAX];
   distro_dir(name, dest, sizeof dest);
   marker_path(dest, marker, sizeof marker);
-  char *url = read_key(marker, "url="), *sha = read_key(marker, "sha256=");
+  char *url = read_key(marker, "url=");
   if (!url)
     die("'%s' no está instalado", name);
   info("reinstituyendo '%s' desde %s", name, url);
   destroy_container(name);
-  install_from(name, url, sha && strcmp(sha, "unknown") ? sha : NULL, NULL);
+  /* El hash del marcador es solo informativo: la verificación es opcional. */
+  install_from(name, url, sha, NULL);
   free(url);
-  free(sha);
 }
 
 static void cmd_backup(int argc, char **argv) {
@@ -1678,6 +1717,9 @@ static int cmd_login(int argc, char **argv) {
 }
 
 static void usage(void) {
+  char alpine_url[PATH_MAX];
+  builtin_url_for_arch(find_builtin("alpine"), host_arch(), alpine_url,
+                       sizeof alpine_url);
   printf(
       "Uso: %s <comando> [opciones]\n\n"
       "Gestión de contenedores:\n"
@@ -1716,12 +1758,14 @@ static void usage(void) {
       "datos!\n"
       "  clear-cache                     Borra las descargas en caché\n"
       "  help                            Muestra esta ayuda\n\n"
-      "Variables: XROOT_DISTRO_ROOT (por defecto %s), XROOT_DISTRO_SHA256\n"
+      "Variables: XROOT_DISTRO_ROOT (por defecto %s),\n"
+      "           XROOT_DISTRO_SHA256 (verificación opcional)\n"
       "Binario corto: '%s' (mismo comportamiento, nombre más breve)\n\n"
-      "Ejemplo (Alpine 3.24.2 x86_64):\n"
-      "  make build NAME=alpine URL='%s' SHA256='%s'\n",
-      PROGRAM_NAME, PROGRAM_NAME, DEFAULT_ROOT, ALIAS_NAME, EXAMPLE_URL,
-      EXAMPLE_SHA);
+      "Ejemplo (Alpine " ALPINE_VERSION " x86_64):\n"
+      "  make build NAME=alpine URL='%s'\n"
+      "Verificación opcional: xd i alpine --sha256 %s\n",
+      PROGRAM_NAME, PROGRAM_NAME, DEFAULT_ROOT, ALIAS_NAME, alpine_url,
+      ALPINE_SHA);
 }
 
 int main(int argc, char **argv) {

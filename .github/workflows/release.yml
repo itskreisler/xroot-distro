@@ -40,17 +40,17 @@ jobs:
             zlib1g-dev \
             liblzma-dev \
             libssl-dev \
+            clang \
             clang-format \
             clang-tidy \
             shellcheck \
             python3
-          command -v gcc make clang-format clang-tidy shellcheck gh
+          command -v gcc clang make clang-format clang-tidy shellcheck gh
 
       - name: Compilar y analizar
         run: |
           make binaries
           make lint
-          shellcheck install.sh test.sh
 
       - name: Preparar entorno de pruebas (rootfs Alpine)
         run: |
@@ -61,7 +61,7 @@ jobs:
             https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.2-x86_64.tar.gz
           sudo ./xroot-distro list
 
-      - name: Batería completa de pruebas (requiere root)
+      - name: Conjunto completo de pruebas (requiere root)
         run: |
           set -o pipefail
           sudo bash test.sh
