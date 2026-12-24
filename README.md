@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/itskreisler/xroot-distro?style=flat-square)](https://github.com/itskreisler/xroot-distro/releases)
 [![CI / release](https://github.com/itskreisler/xroot-distro/actions/workflows/release.yml/badge.svg)](https://github.com/itskreisler/xroot-distro/actions/workflows/release.yml)
-[![Checks](https://img.shields.io/badge/tests-208%20passing-brightgreen?style=flat-square)](test.sh)
+[![Checks](https://img.shields.io/badge/tests-210%20passing-brightgreen?style=flat-square)](test.sh)
 [![Stars](https://img.shields.io/github/stars/itskreisler/xroot-distro?style=flat-square)](https://github.com/itskreisler/xroot-distro/stargazers)
 
 [Inicio rápido](#-inicio-rápido) · [Características](#-características) · [Imágenes](#-imágenes) · [Uso](#-uso) · [Tests](#-tests) · [Releases](#-releases)
@@ -49,7 +49,7 @@ Instalar un contenedor solo descomprime un tarball en un directorio; `xd login` 
 | **Imágenes integradas** | Alpine 3.24, Ubuntu 24.04 y Debian 12/13 (`slim` y `full`); ninguna fija un hash para verificar automáticamente. |
 | **Aislamiento opcional** | `--isolated`, `-e KEY=VALUE`, `-w DIR` y `/tmp` compartido bajo demanda. |
 | **Ciclo de vida completo** | `install`, `list`, `login`, `rename`, `reset`, `backup`, `restore`, `remove`. |
-| **Conjunto de pruebas** | **208 comprobaciones** sobre mounts, flags, SHA opcional, backup/restore e intérpretes. |
+| **Conjunto de pruebas** | **210 comprobaciones** sobre mounts, flags, SHA opcional, backup/restore e intérpretes. |
 
 ## 🚀 Inicio rápido
 
@@ -178,13 +178,13 @@ xd login alpine --user root -- /bin/sh -c \
 make binaries        # compila xroot-distro y xd
 make typecheck       # -Wconversion/-Wsign-conversion/etc. con gcc y clang
 make lint            # typecheck + clang-format + clang-tidy + shellcheck
-sudo make test       # conjunto completo de pruebas (requiere root): PASS=208 FAIL=0
+sudo make test       # conjunto completo de pruebas (requiere root): PASS=210 FAIL=0
 ```
 
 El script prepara rootfs aislados en `/tmp` y `/content`, comprueba que la verificación SHA256 es opcional (y que funciona cuando se pide explícitamente), verifica los hashes de referencia de Alpine/Ubuntu, prueba binds, `backup`/`restore`/`reset`, rechazo de `remove` con mounts activos (incluidos binds extra `-b`), intérpretes (`sh`, `bash`, `fish`, `python3`, `busybox`) y la instalación nativa de Debian desde `.tar.xz`.
 
 > [!NOTE]
-> **Probado en Google Colab.** El desarrollo y el conjunto completo de pruebas se ejecutaron en un entorno Colab con `/content` como directorio de trabajo, usuario `root` y arquitectura `x86_64`: `PASS=208 FAIL=0`. `test.sh` usa rutas de Colab (`/content/.xroot-distro`, `/content/README.md`) y valida el bind de `/tmp` compartido entre el host y el chroot. El workflow de GitHub Actions recrea ese entorno creando `/content` antes de correr los tests.
+> **Probado en Google Colab.** El desarrollo y el conjunto completo de pruebas se ejecutaron en un entorno Colab con `/content` como directorio de trabajo, usuario `root` y arquitectura `x86_64`: `PASS=210 FAIL=0`. `test.sh` usa rutas de Colab (`/content/.xroot-distro`, `/content/README.md`) y valida el bind de `/tmp` compartido entre el host y el chroot. El workflow de GitHub Actions recrea ese entorno creando `/content` antes de correr los tests.
 
 ## 🏗️ Releases
 
@@ -232,7 +232,7 @@ xroot-distro/
 ├── Makefile                       # targets build/test/lint/release/...
 ├── README.md
 ├── install.sh                     # instalador POSIX (curl | sh)
-├── test.sh                        # 208 comprobaciones
+├── test.sh                        # 210 comprobaciones
 ├── xroot-distro.c                 # descarga, SHA, tar/tar.gz/tar.xz, chroot
 ├── xroot-distro                   # binario compilado
 └── xd                             # alias corto
